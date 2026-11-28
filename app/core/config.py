@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 try:
     from pydantic_settings import BaseSettings
-    from pydantic import Field
+    from pydantic import Field, field_validator
 
     _HAS_PYDANTIC = True
 except ImportError:  # pydantic-settings not installed in this environment
@@ -31,6 +31,14 @@ def _env_float(name: str, default: float) -> float:
 
 def _env_list(name: str, default: str) -> List[str]:
     return [x.strip() for x in os.getenv(name, default).split(",") if x.strip()]
+
+
+def normalize_database_url(url: str) -> str:
+    """Hosted Postgres (Render, Heroku) hands out ``postgres://`` or ``postgresql://``; we use the psycopg 3 driver."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
 
 
 if _HAS_PYDANTIC:
@@ -75,6 +83,11 @@ if _HAS_PYDANTIC:
 
         # --- Database ---
         database_url: str = "postgresql+psycopg://careeriq:careeriq@localhost:5432/careeriq"
+
+        @field_validator("database_url")
+        @classmethod
+        def _normalize_db_url(cls, v: str) -> str:
+            return normalize_database_url(v)
 
         # --- AI Career Assistant / Gemini ---
         # Gemini exposes an OpenAI-compatible chat completions endpoint, so
@@ -163,8 +176,8 @@ else:
         jwt_access_token_expire_minutes = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
         debug = os.getenv("DEBUG", "true").lower() in ("1", "true", "yes")
 
-        database_url = os.getenv(
-            "DATABASE_URL", "postgresql+psycopg://careeriq:careeriq@localhost:5432/careeriq"
+        database_url = normalize_database_url(
+            os.getenv("DATABASE_URL", "postgresql+psycopg://careeriq:careeriq@localhost:5432/careeriq")
         )
 
         gemini_api_key = os.getenv("GEMINI_API_KEY", "")
