@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+node_modules/
+frontend/dist/
+.pytest_cache/
+*.log
+.DS_Store
+
+# Uploaded resumes are personal data: never commit them
+data/resumes/*
+!data/resumes/.gitkeep
+!.env.production.example

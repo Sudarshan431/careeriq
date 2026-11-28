@@ -1,0 +1,70 @@
+# Production-style stack. Secrets come from an env file you create from .env.production.example
+# (never commit it). Run:  docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Only the web container is published; Postgres, Redis and the API are reachable on the internal network only.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set in .env.production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-careeriq}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # cache/rate-limit counters only; nothing to persist
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 10s, timeout: 3s, retries: 5 }
+
+  migrate:            # one-shot: run once per release, before the backend (re)starts
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment: &appenv
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-careeriq}
+      DEBUG: "false"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set in .env.production (>= 32 random chars)}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-gemini-2.5-flash-lite}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set to your site origin, e.g. https://careeriq.example.com}
+      APP_BASE_URL: ${APP_BASE_URL:?public URL of the site, used in emails}
+      REDIS_URL: redis://redis:6379/0
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-true}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@example.com}
+      LOG_FORMAT: json
+      FORWARDED_ALLOW_IPS: "*"   # the API is only reachable through the web container on the internal network
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  backend:
+    build: .
+    restart: unless-stopped
+    environment: *appenv
+    volumes:
+      - resumes:/app/data/resumes
+      - hfcache:/app/.cache
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports: ["80:80"]
+    depends_on: [backend]
+
+volumes:
+  pgdata:
+  resumes:
+  hfcache:
