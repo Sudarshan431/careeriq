@@ -55,7 +55,15 @@ app = FastAPI(
     ),
 )
 
-origins = [o.strip() for o in settings.cors_origins.split(",")] if settings.cors_origins != "*" else ["*"]
+def _parse_origins(raw: str) -> list[str]:
+    """Tolerate quotes, spaces and trailing slashes pasted into a hosting dashboard (browsers send no trailing slash)."""
+    if raw.strip() == "*":
+        return ["*"]
+    return [o.strip().strip("\"'").rstrip("/") for o in raw.split(",") if o.strip()]
+
+
+origins = _parse_origins(settings.cors_origins)
+logger.info("CORS allowed origins: %s", origins)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
