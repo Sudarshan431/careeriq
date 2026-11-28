@@ -14,7 +14,7 @@ services:
     healthCheckPath: /health/live
     # Free plans have no pre-deploy step and no Shell, so migrations run at start. Safe with a single instance;
     # when you scale to several instances, move this to preDeployCommand (paid plans) instead.
-    dockerCommand: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips='*'"
+    dockerCommand: sh scripts/start.sh
     envVars:
       - key: DATABASE_URL
         fromDatabase: { name: careeriq-db, property: connectionString }
